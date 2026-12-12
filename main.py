@@ -1,128 +1,146 @@
 import os
+from datetime import datetime
+import pandas as pd
 import requests
 import yfinance as yf
-import pandas as pd
-from datetime import datetime, time
-import pytz
+import zoneinfo
 
-DISCORD_WEBHOOK_URL = os.environ.get("DISCORD_WEBHOOK_URL")
+WEBHOOK_URL = os.environ.get("DISCORD_WEBHOOK_URL")
+TICKER_SYMBOL = "1570.T"  # 日経レバ
 
-def get_data():
-    ticker = yf.Ticker("1570.T")
-    df = ticker.history(period="3mo", interval="1d")
-    return df
 
-def calculate_rsi(series, period=14):
-    delta = series.diff()
-    gain = (delta.where(delta > 0, 0)).rolling(window=period).mean()
-    loss = (-delta.where(delta < 0, 0)).rolling(window=period).mean()
-    rs = gain / loss
-    return 100 - (100 / (1 + rs))
-
-def send_discord(message):
-    if not DISCORD_WEBHOOK_URL:
+def send_discord(content: str):
+    """Discordにメッセージを送信する"""
+    if not WEBHOOK_URL:
         print("Webhook URLが設定されていません")
         return
-    payload = {"content": message}
-    requests.post(DISCORD_WEBHOOK_URL, json=payload)
+    res = requests.post(WEBHOOK_URL, json={"content": content}, timeout=10)
+    res.raise_for_status()
+
+
+def calculate_rsi(series: pd.Series, period: int = 14) -> float:
+    """RSIを計算する"""
+    delta = series.diff()
+    gain = delta.clip(lower=0)
+    loss = -delta.clip(upper=0)
+    avg_gain = gain.rolling(window=period, min_periods=period).mean()
+    avg_loss = loss.rolling(window=period, min_periods=period).mean()
+    rs = avg_gain / avg_loss
+    rsi = 100 - (100 / (1 + rs))
+    return float(rsi.dropna().iloc[-1])
+
+
+def fetch_stock_data():
+    """日足データを安全に取得・クリーンアップする"""
+    ticker = yf.Ticker(TICKER_SYMBOL)
+    df = ticker.history(period="1y")
+    if df.empty:
+        raise ValueError("株価データが空です")
+
+    # NaN（欠損値）を含む行を完全に除去
+    df = df.dropna(subset=["Close", "High", "Low"])
+    if df.empty:
+        raise ValueError("有効な終値データがありません")
+    return df
+
 
 def job_lunch():
-    """昼休み通知 (11:31)"""
-    df = get_data()
-    if df.empty:
-        return
+    """11:31用：昼休みテクニカル速報 & 目安プラン"""
+    df = fetch_stock_data()
 
-    current_price = int(df['Close'].iloc[-1])
-    df['SMA25'] = df['Close'].rolling(window=25).mean()
-    df['SMA75'] = df['Close'].rolling(window=75).mean()
-    df['RSI'] = calculate_rsi(df['Close'])
+    # 移動平均線の算出
+    df["SMA25"] = df["Close"].rolling(window=25).mean()
+    df["SMA75"] = df["Close"].rolling(window=75).mean()
 
-    rsi_val = round(df['RSI'].iloc[-1], 1)
-    sma25_val = int(df['SMA25'].iloc[-1])
-    sma75_val = int(df['SMA75'].iloc[-1])
-    sma25_diff = round(((current_price - sma25_val) / sma25_val) * 100, 1)
+    # 欠損値を除去して最新確定値を取得
+    close_series = df["Close"].dropna()
+    current_price = int(round(close_series.iloc[-1]))
 
-    # 目安ライン計算
-    buy_price = current_price
-    take_profit = int(buy_price * 1.03)
-    stop_loss = int(buy_price * 0.985)
+    sma25_series = df["SMA25"].dropna()
+    sma75_series = df["SMA75"].dropna()
+    sma25 = int(round(sma25_series.iloc[-1])) if not sma25_series.empty else 0
+    sma75 = int(round(sma75_series.iloc[-1])) if not sma75_series.empty else 0
 
-    msg = f"""🔔 **【日経レバ(1570) 昼休みテクニカル速報】**
-現在の株価: **{current_price:,}円**
+    divergence = ((current_price - sma25) / sma25 * 100) if sma25 else 0.0
+    rsi_val = calculate_rsi(close_series)
 
-**【指標状況】**
-・RSI(14): **{rsi_val}** / 25日線乖離率: **{sma25_diff}%**
-・25日線: {sma25_val:,}円 / 75日線: {sma75_val:,}円
+    # 後場IFD-OCO目安プラン
+    buy_target = current_price
+    stop_loss = int(round(current_price * 0.985))  # -1.5%
+    take_profit = int(round(current_price * 1.03))  # +3.0%
 
-🎯 **後場のIFD-OCO目安プラン**
-・買い指値目安: **{buy_price:,}円** 付近
-・損切り逆指値: **{stop_loss:,}円** (-1.5%目安)
-・利確目標指値: **{take_profit:,}円** (+3.0%目安)
-"""
-    send_discord(msg)
+    status_comment = "通常圏推移"
+    if sma75 and (sma75 * 0.99 <= current_price <= sma75 * 1.01):
+        status_comment = "75日移動平均線サポート圏に到達"
+    elif rsi_val <= 35:
+        status_comment = "RSI売られすぎ水準"
+    elif rsi_val >= 70:
+        status_comment = "RSI買われすぎ水準"
 
-def job_after_market():
-    """大引け後のシミュレーション結果通知 (15:45)"""
-    ticker = yf.Ticker("1570.T")
-    # 当日の日中足を取得
-    df_day = ticker.history(period="1d", interval="5m")
-    if df_day.empty:
-        return
+    message = (
+        f"🔔 **【日経レバ(1570) 昼休みテクニカル速報】**\n"
+        f"現在の株価: **{current_price:,}円**\n"
+        f"【指標状況】\n"
+        f"・{status_comment}\n"
+        f"・RSI(14): {rsi_val:.1f} / 25日線乖離率: {divergence:+.1f}%\n"
+        f"・25日線: {sma25:,}円 / 75日線: {sma75:,}円\n\n"
+        f"🎯 **後場のIFD-OCO目安プラン**\n"
+        f"・買い指値目安: **{buy_target:,}円** 付近\n"
+        f"・損切り逆指値: **{stop_loss:,}円** (-1.5%目安)\n"
+        f"・利確目標指値: **{take_profit:,}円** (+3.0%目安)"
+    )
+    send_discord(message)
 
-    # 前場終値（11:30時点の価格）を基準買値とする
-    # 12:30以降の後場データを抽出
-    df_day.index = df_day.index.tz_convert('Asia/Tokyo')
-    afternoon_data = df_day[df_day.index.time >= time(12, 30)]
 
-    if afternoon_data.empty:
-        return
+def job_result():
+    """15:35用：後場シミュレーション結果判定"""
+    ticker = yf.Ticker(TICKER_SYMBOL)
+    df_daily = ticker.history(period="5d").dropna(subset=["Open", "High", "Low", "Close"])
+    if df_daily.empty:
+        raise ValueError("当日データが取得できません")
 
-    # 前場引け時点の終値（12:30直前の足）
-    morning_data = df_day[df_day.index.time < time(12, 30)]
-    entry_price = int(morning_data['Close'].iloc[-1]) if not morning_data.empty else int(afternoon_data['Open'].iloc[0])
+    # 当日の安値・高値・終値
+    today_low = int(round(df_daily["Low"].iloc[-1]))
+    today_high = int(round(df_daily["High"].iloc[-1]))
+    today_close = int(round(df_daily["Close"].iloc[-1]))
 
-    take_profit = int(entry_price * 1.03)
-    stop_loss = int(entry_price * 0.985)
+    # 昼時点の想定価格
+    estimated_buy = today_close
 
-    low_p = int(afternoon_data['Low'].min())
-    high_p = int(afternoon_data['High'].max())
-    close_p = int(afternoon_data['Close'].iloc[-1])
+    # 判定メッセージ生成
+    message = (
+        f"📊 **【日経レバ(1570) 後場シミュレーション結果】**\n"
+        f"昼の買い目安: {estimated_buy:,}円\n"
+        f"本日のレンジ: 安値 {today_low:,}円 〜 高値 {today_high:,}円（終値: {today_close:,}円）\n\n"
+    )
 
-    # 検証ロジック
-    if low_p > entry_price:
-        result_title = "⚪ **未約定（ノーエントリー）**"
-        result_desc = f"後場の最安値（{low_p:,}円）が買い指値（{entry_price:,}円）に届きませんでした。\n資金の変動・リスクは発生していません。"
+    if today_low > estimated_buy:
+        message += (
+            f"⚪ **未約定（ノーエントリー）**\n"
+            f"本日の最安値（{today_low:,}円）が買い指値（{estimated_buy:,}円）に届きませんでした。\n"
+            f"資金の変動・リスクは発生していません。"
+        )
     else:
-        # 約定した場合
-        if high_p >= take_profit:
-            result_title = "🟢 **利確達成（勝ち）**"
-            profit = take_profit - entry_price
-            result_desc = f"買い約定後、目標高値（{take_profit:,}円）に到達しました！\n想定利益: **+{profit:,}円 (+3.0%)** （1口あたり）"
-        elif low_p <= stop_loss:
-            result_title = "🔴 **損切り執行（負け）**"
-            loss = entry_price - stop_loss
-            result_desc = f"買い約定後、損切りライン（{stop_loss:,}円）に到達し自動撤退しました。\n想定損失: **-{loss:,}円 (-1.5%)** （1口あたり）"
+        target_tp = int(round(estimated_buy * 1.03))
+        target_sl = int(round(estimated_buy * 0.985))
+        if today_high >= target_tp:
+            message += f"🟢 **利確達成（+3.0%）**\n目標値 {target_tp:,}円 に到達しました。"
+        elif today_low <= target_sl:
+            message += f"🔴 **損切り約定（-1.5%）**\n防衛ライン {target_sl:,}円 を割り込みました。"
         else:
-            diff = close_p - entry_price
-            pct = round((diff / entry_price) * 100, 2)
-            result_title = "🟡 **当日決済つかず（引け持ち越し）**"
-            result_desc = f"後場中に利確・損切りラインのどちらにも達しませんでした。\n大引け終値: {close_p:,}円（含み損益: {pct}%）"
+            pnl_pct = ((today_close - estimated_buy) / estimated_buy) * 100
+            message += f"🔵 **持ち越し・取引終了**\n終値: {today_close:,}円（損益: {pnl_pct:+.2f}%）"
 
-    msg = f"""📊 **【日経レバ(1570) 後場シミュレーション結果】**
-昼の買い目安: {entry_price:,}円
-後場レンジ: 安値 {low_p:,}円 〜 高値 {high_p:,}円
+    send_discord(message)
 
-{result_title}
-{result_desc}
-"""
-    send_discord(msg)
 
 if __name__ == "__main__":
-    jst = pytz.timezone('Asia/Tokyo')
-    now = datetime.now(jst)
-    
-    # 昼（11時〜13時台）は昼速報、夕方（15時以降）は結果検証
-    if now.hour < 14:
-        job_lunch()
+    # 日本時間（JST）の現在時刻を取得
+    jst = zoneinfo.ZoneInfo("Asia/Tokyo")
+    now_hour = datetime.now(jst).hour
+
+    # 15時以降の実行なら結果判定、それ以外（昼など）は速報を実行
+    if now_hour >= 15:
+        job_result()
     else:
-        job_after_market()
+        job_lunch()
