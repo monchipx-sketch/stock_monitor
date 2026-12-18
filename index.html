@@ -416,19 +416,19 @@
       if (candles.length === 0) return;
 
       const forecastPath = (item.forecast && Array.isArray(item.forecast.path)) ? item.forecast.path : [];
-      const pad = { top: 20, right: 70, bottom: 24, left: 16 };
+      const pad = { top: 20, right: 70, bottom: 28, left: 16 };
 
-      const allPrices = [
-        ...candles.flatMap(c => [c.high, c.low]),
-        Number(item.order.takeProfit),
-        Number(item.order.stopLoss),
-        ...forecastPath.flatMap(p => [p.upper, p.lower])
-      ];
-      const maxP = Math.max(...allPrices);
-      const minP = Math.min(...allPrices);
+      // ローソク足＋予測レンジ基準でY軸の範囲を決定（上下に5%の余白）
+      const candlePrices = candles.flatMap(c => [c.high, c.low]);
+      const rawMax = Math.max(...candlePrices, ...forecastPath.map(p => p.upper));
+      const rawMin = Math.min(...candlePrices, ...forecastPath.map(p => p.lower));
+      const padP = Math.max(1, (rawMax - rawMin) * 0.05);
+      const maxP = rawMax + padP;
+      const minP = rawMin - padP;
       const range = Math.max(1, maxP - minP);
       const toY = (p) => pad.top + ((maxP - p) / range) * (h - pad.top - pad.bottom);
 
+      // グリッド（横線・価格）
       ctx.strokeStyle = "#1f2937";
       ctx.lineWidth = 1;
       for (let i = 0; i <= 4; i++) {
@@ -440,18 +440,44 @@
         const pVal = Math.round(maxP - (range / 4) * i);
         ctx.fillStyle = "#6b7280";
         ctx.font = "11px sans-serif";
+        ctx.textAlign = "left";
         ctx.fillText(pVal.toLocaleString("ja-JP"), w - pad.right + 6, y + 4);
       }
 
-      drawHLine(ctx, w, pad, toY(item.order.takeProfit), "#00c853", "利確");
-      drawHLine(ctx, w, pad, toY(item.order.entry), "#22d3ee", "Entry");
-      drawHLine(ctx, w, pad, toY(item.order.stopLoss), "#ff3b30", "損切");
+      // 水平ライン（画面内の場合のみ描画）
+      const tpY = toY(item.order.takeProfit);
+      const enY = toY(item.order.entry);
+      const slY = toY(item.order.stopLoss);
+      if (tpY >= pad.top && tpY <= h - pad.bottom) drawHLine(ctx, w, pad, tpY, "#00c853", "利確");
+      if (enY >= pad.top && enY <= h - pad.bottom) drawHLine(ctx, w, pad, enY, "#22d3ee", "Entry");
+      if (slY >= pad.top && slY <= h - pad.bottom) drawHLine(ctx, w, pad, slY, "#ff3b30", "損切");
 
       const totalSlots = candles.length + forecastPath.length;
       const plotW = w - pad.left - pad.right;
       const step = plotW / totalSlots;
       const bodyW = Math.max(4, step * 0.6);
 
+      // 1時間ごとの時刻ラベル（:00 の足だけ表示）
+      ctx.fillStyle = "#8b949e";
+      ctx.font = "10px sans-serif";
+      ctx.textAlign = "center";
+      candles.forEach((c, i) => {
+        const parts = (c.date || "").split(" ");
+        const timeStr = parts.length === 2 ? parts[1] : parts[0];
+        if (timeStr.endsWith(":00")) {
+          const x = pad.left + step * i + step / 2;
+          ctx.save();
+          ctx.strokeStyle = "rgba(139, 148, 158, 0.14)";
+          ctx.beginPath();
+          ctx.moveTo(x, pad.top);
+          ctx.lineTo(x, h - pad.bottom);
+          ctx.stroke();
+          ctx.restore();
+          ctx.fillText(timeStr, x, h - pad.bottom + 15);
+        }
+      });
+
+      // ローソク足描画
       candles.forEach((c, i) => {
         const x = pad.left + step * i + step / 2;
         const isUp = c.close >= c.open;
@@ -468,6 +494,7 @@
         ctx.fillRect(x - bodyW / 2, yTop, bodyW, Math.max(2, yBot - yTop));
       });
 
+      // 予測レンジ帯と中心点線の描画
       if (forecastPath.length > 0) {
         const lastIdx = candles.length - 1;
         const startX = pad.left + step * lastIdx + step / 2;
@@ -498,8 +525,17 @@
           ctx.lineTo(x, toY(p.price));
         });
         ctx.stroke();
+
+        const endIdx = forecastPath.length - 1;
+        const endX = pad.left + step * (candles.length + endIdx) + step / 2;
+        ctx.setLineDash([]);
+        ctx.fillStyle = "#f59e0b";
+        ctx.font = "10px sans-serif";
+        ctx.textAlign = "center";
+        ctx.fillText(`+${(endIdx + 1) * 15}m`, endX, h - pad.bottom + 15);
         ctx.restore();
       }
+      ctx.textAlign = "left";
     }
 
     function drawHLine(ctx, w, pad, y, color, label) {
@@ -513,6 +549,7 @@
       ctx.stroke();
       ctx.fillStyle = color;
       ctx.font = "11px sans-serif";
+      ctx.textAlign = "left";
       ctx.fillText(label, pad.left + 4, y - 4);
       ctx.restore();
     }
