@@ -207,6 +207,7 @@
             <span id="dCode" class="detail-title">-</span>
             <span id="dName" style="color:var(--muted); margin-left:8px;">-</span>
             <span id="dSignal" class="pill pill-WATCH" style="margin-left:8px;">-</span>
+            <span id="dForecast" class="pill pill-WATCH" style="margin-left:8px;">予測: -</span>
           </div>
           <div>
             <span id="dPrice" class="detail-price">-</span>
@@ -387,7 +388,16 @@
       const unit = item.code === "1570" ? 1 : 100;
       const qty = Math.max(0, Math.floor(rawQty / unit) * unit);
       document.getElementById("oQty").textContent = `${qty}株 / ${item.order.riskReward}`;
-
+// 予測情報の表示
+      const fcEl = document.getElementById("dForecast");
+      if (item.forecast) {
+        const f = item.forecast;
+        fcEl.textContent = `${f.direction} (${f.upProb}%) / ${f.rangeLow}〜${f.rangeHigh}円`;
+        fcEl.className = "pill " + (f.upProb >= 60 ? "pill-BUY" : (f.upProb <= 40 ? "pill-AVOID" : "pill-WATCH"));
+      } else {
+        fcEl.textContent = "予測: -";
+        fcEl.className = "pill pill-WATCH";
+      }
       drawChart(item);
     }
 
@@ -396,7 +406,7 @@
       document.getElementById("b" + suffix).style.width = `${Math.max(0, Math.min(100, val))}%`;
     }
 
-    function drawChart(item) {
+function drawChart(item) {
       const canvas = document.getElementById("chartCanvas");
       const ctx = canvas.getContext("2d");
       const w = canvas.width;
@@ -406,11 +416,14 @@
       const candles = item.candles || [];
       if (candles.length === 0) return;
 
+      const forecastPath = (item.forecast && Array.isArray(item.forecast.path)) ? item.forecast.path : [];
       const pad = { top: 20, right: 70, bottom: 24, left: 16 };
+
       const allPrices = [
         ...candles.flatMap(c => [c.high, c.low]),
         Number(item.order.takeProfit),
-        Number(item.order.stopLoss)
+        Number(item.order.stopLoss),
+        ...forecastPath.flatMap(p => [p.upper, p.lower])
       ];
       const maxP = Math.max(...allPrices);
       const minP = Math.min(...allPrices);
@@ -431,6 +444,71 @@
         ctx.font = "11px sans-serif";
         ctx.fillText(pVal.toLocaleString("ja-JP"), w - pad.right + 6, y + 4);
       }
+
+      // 水平ライン（エントリー / 利確 / 損切）
+      drawHLine(ctx, w, pad, toY(item.order.takeProfit), "#00c853", "利確");
+      drawHLine(ctx, w, pad, toY(item.order.entry), "#22d3ee", "Entry");
+      drawHLine(ctx, w, pad, toY(item.order.stopLoss), "#ff3b30", "損切");
+
+      // ローソク足＋予測エリアの横幅計算
+      const totalSlots = candles.length + forecastPath.length;
+      const plotW = w - pad.left - pad.right;
+      const step = plotW / totalSlots;
+      const bodyW = Math.max(4, step * 0.6);
+
+      // ローソク足描画
+      candles.forEach((c, i) => {
+        const x = pad.left + step * i + step / 2;
+        const isUp = c.close >= c.open;
+        ctx.strokeStyle = isUp ? "#00c853" : "#ff3b30";
+        ctx.fillStyle = isUp ? "#00c853" : "#ff3b30";
+
+        ctx.beginPath();
+        ctx.moveTo(x, toY(c.high));
+        ctx.lineTo(x, toY(c.low));
+        ctx.stroke();
+
+        const yTop = toY(Math.max(c.open, c.close));
+        const yBot = toY(Math.min(c.open, c.close));
+        ctx.fillRect(x - bodyW / 2, yTop, bodyW, Math.max(2, yBot - yTop));
+      });
+
+      // 予測レンジ帯と中心点線の描画
+      if (forecastPath.length > 0) {
+        const lastIdx = candles.length - 1;
+        const startX = pad.left + step * lastIdx + step / 2;
+        const startY = toY(candles[lastIdx].close);
+
+        // レンジの塗りつぶし（半透明）
+        ctx.save();
+        ctx.fillStyle = item.forecast.upProb >= 50 ? "rgba(0, 200, 83, 0.14)" : "rgba(255, 59, 48, 0.14)";
+        ctx.beginPath();
+        ctx.moveTo(startX, startY);
+        forecastPath.forEach((p, idx) => {
+          const x = pad.left + step * (candles.length + idx) + step / 2;
+          ctx.lineTo(x, toY(p.upper));
+        });
+        for (let idx = forecastPath.length - 1; idx >= 0; idx--) {
+          const x = pad.left + step * (candles.length + idx) + step / 2;
+          ctx.lineTo(x, toY(forecastPath[idx].lower));
+        }
+        ctx.closePath();
+        ctx.fill();
+
+        // 予測の中心点線
+        ctx.strokeStyle = "#f59e0b";
+        ctx.lineWidth = 2;
+        ctx.setLineDash([4, 4]);
+        ctx.beginPath();
+        ctx.moveTo(startX, startY);
+        forecastPath.forEach((p, idx) => {
+          const x = pad.left + step * (candles.length + idx) + step / 2;
+          ctx.lineTo(x, toY(p.price));
+        });
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
 
       // 水平ライン（エントリー / 利確 / 損切）
       drawHLine(ctx, w, pad, toY(item.order.takeProfit), "#00c853", "利確");
