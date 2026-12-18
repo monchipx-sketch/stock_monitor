@@ -1,24 +1,533 @@
-// APIから実データを読み込む（Render運用時）
-async function loadFromAPI() {
-  try {
-    const res = await fetch('/api/signals');
-    if (!res.ok) throw new Error('API error');
-    const data = await res.json();
-    console.log('最新データ取得:', data.updatedAt);
-    applyRealData(data.items);
-  } catch (e) {
-    console.warn('API未接続のためデモデータで動作中:', e);
-  }
-}
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>JP DayTrade AI Terminal</title>
+  <style>
+    :root {
+      --bg: #0b0e14;
+      --panel: #131722;
+      --panel-2: #1c2230;
+      --border: #2a3245;
+      --text: #e6edf3;
+      --muted: #8b949e;
+      --green: #00c853;
+      --red: #ff3b30;
+      --yellow: #f59e0b;
+      --blue: #3b82f6;
+      --accent: #22d3ee;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Hiragino Sans", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.45;
+    }
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 12px;
+      padding: 12px 20px;
+      background: var(--panel);
+      border-bottom: 1px solid var(--border);
+    }
+    .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 1.05rem; }
+    .badge-live {
+      font-size: 0.72rem;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: rgba(0, 200, 83, 0.15);
+      color: var(--green);
+      border: 1px solid rgba(0, 200, 83, 0.4);
+    }
+    .badge-demo {
+      font-size: 0.72rem;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: rgba(245, 158, 11, 0.15);
+      color: var(--yellow);
+      border: 1px solid rgba(245, 158, 11, 0.4);
+    }
+    .header-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .btn {
+      background: var(--panel-2);
+      color: var(--text);
+      border: 1px solid var(--border);
+      padding: 6px 12px;
+      border-radius: 6px;
+      font-size: 0.82rem;
+      cursor: pointer;
+    }
+    .btn:hover { border-color: var(--accent); }
+    .btn-primary { background: #1d4ed8; border-color: #2563eb; }
+    .updated { font-size: 0.78rem; color: var(--muted); }
 
-// ローカルJSONファイルを読み込む場合
-function handleJsonUpload(event) {
-  const file = event.target.files[0];
-  if (!file) return;
-  const reader = new FileReader();
-  reader.onload = (e) => {
-    const data = JSON.parse(e.target.result);
-    applyRealData(data.items);
-  };
-  reader.readAsText(file);
-}
+    .container {
+      display: grid;
+      grid-template-columns: 300px 1fr;
+      gap: 14px;
+      padding: 14px 20px;
+      max-width: 1440px;
+      margin: 0 auto;
+    }
+    @media (max-width: 960px) {
+      .container { grid-template-columns: 1fr; }
+    }
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 14px;
+    }
+    .card-title {
+      font-size: 0.82rem;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      margin-bottom: 10px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .stock-list { display: flex; flex-direction: column; gap: 8px; }
+    .stock-item {
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px 12px;
+      cursor: pointer;
+      transition: border-color 0.15s;
+    }
+    .stock-item:hover { border-color: var(--blue); }
+    .stock-item.active { border-color: var(--accent); background: #182334; }
+    .stock-top { display: flex; justify-content: space-between; align-items: center; }
+    .stock-code { font-weight: 700; font-size: 0.95rem; }
+    .stock-name { font-size: 0.78rem; color: var(--muted); margin-top: 2px; }
+    .stock-price { font-weight: 700; font-size: 0.95rem; text-align: right; }
+    .up { color: var(--green); }
+    .down { color: var(--red); }
+    .pill {
+      display: inline-block;
+      font-size: 0.68rem;
+      font-weight: 700;
+      padding: 2px 7px;
+      border-radius: 4px;
+    }
+    .pill-BUY { background: rgba(0, 200, 83, 0.18); color: var(--green); }
+    .pill-WATCH { background: rgba(245, 158, 11, 0.18); color: var(--yellow); }
+    .pill-AVOID { background: rgba(255, 59, 48, 0.18); color: var(--red); }
+
+    .main-grid { display: flex; flex-direction: column; gap: 14px; }
+    .detail-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-bottom: 10px;
+    }
+    .detail-title { font-size: 1.25rem; font-weight: 700; }
+    .detail-price { font-size: 1.4rem; font-weight: 700; }
+    canvas { width: 100%; height: 280px; display: block; background: #0d111a; border-radius: 8px; border: 1px solid var(--border); }
+
+    .modules-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 10px;
+    }
+    @media (max-width: 720px) {
+      .modules-grid { grid-template-columns: repeat(2, 1fr); }
+    }
+    .mod-box {
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px;
+    }
+    .mod-label { font-size: 0.76rem; color: var(--muted); }
+    .mod-score { font-size: 1.35rem; font-weight: 700; margin: 4px 0; }
+    .bar-bg { height: 6px; background: #0b0e14; border-radius: 99px; overflow: hidden; }
+    .bar-fill { height: 100%; background: var(--accent); }
+
+    .order-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+    }
+    @media (max-width: 720px) {
+      .order-grid { grid-template-columns: 1fr; }
+    }
+    .input-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 8px; font-size: 0.85rem; }
+    .input-row input {
+      width: 120px;
+      padding: 5px 8px;
+      background: #0b0e14;
+      border: 1px solid var(--border);
+      border-radius: 5px;
+      color: var(--text);
+      text-align: right;
+    }
+    .kv-list { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .kv { background: var(--panel-2); padding: 8px 10px; border-radius: 6px; border: 1px solid var(--border); }
+    .kv-label { font-size: 0.72rem; color: var(--muted); }
+    .kv-val { font-size: 1rem; font-weight: 700; margin-top: 2px; }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <span>JP DayTrade AI Terminal</span>
+      <span id="modeBadge" class="badge-demo">DEMO</span>
+    </div>
+    <div class="header-actions">
+      <span id="updatedAt" class="updated">更新: -</span>
+      <button class="btn btn-primary" onclick="refreshFromAPI()">最新データ取得</button>
+      <label class="btn" for="jsonFile">JSON読込</label>
+      <input id="jsonFile" type="file" accept=".json" style="display:none" onchange="handleJsonUpload(event)" />
+    </div>
+  </header>
+
+  <div class="container">
+    <aside class="card">
+      <div class="card-title">
+        <span>注目銘柄ランキング</span>
+        <span id="countLabel">0件</span>
+      </div>
+      <div id="stockList" class="stock-list"></div>
+    </aside>
+
+    <main class="main-grid">
+      <section class="card">
+        <div class="detail-header">
+          <div>
+            <span id="dCode" class="detail-title">-</span>
+            <span id="dName" style="color:var(--muted); margin-left:8px;">-</span>
+            <span id="dSignal" class="pill pill-WATCH" style="margin-left:8px;">-</span>
+          </div>
+          <div>
+            <span id="dPrice" class="detail-price">-</span>
+            <span id="dChange" style="margin-left:8px; font-weight:700;">-</span>
+          </div>
+        </div>
+        <canvas id="chartCanvas" width="900" height="280"></canvas>
+      </section>
+
+      <section class="card">
+        <div class="card-title">
+          <span>AI分析モジュール（0〜100）</span>
+          <span id="dTotalScore">総合: -</span>
+        </div>
+        <div class="modules-grid">
+          <div class="mod-box">
+            <div class="mod-label">トレンド (SMA5/25)</div>
+            <div id="mTrend" class="mod-score">-</div>
+            <div class="bar-bg"><div id="bTrend" class="bar-fill" style="width:0%"></div></div>
+          </div>
+          <div class="mod-box">
+            <div class="mod-label">オシレーター (RSI)</div>
+            <div id="mOsc" class="mod-score">-</div>
+            <div class="bar-bg"><div id="bOsc" class="bar-fill" style="width:0%"></div></div>
+          </div>
+          <div class="mod-box">
+            <div class="mod-label">需給・出来高</div>
+            <div id="mVol" class="mod-score">-</div>
+            <div class="bar-bg"><div id="bVol" class="bar-fill" style="width:0%"></div></div>
+          </div>
+          <div class="mod-box">
+            <div class="mod-label">リスク管理 (ATR)</div>
+            <div id="mRisk" class="mod-score">-</div>
+            <div class="bar-bg"><div id="bRisk" class="bar-fill" style="width:0%"></div></div>
+          </div>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="card-title">
+          <span>IFD-OCO 注文ガイド（SBI証券アプリ入力目安）</span>
+          <button class="btn" onclick="copyOrder()">ガイドをコピー</button>
+        </div>
+        <div class="order-grid">
+          <div>
+            <div class="input-row">
+              <label for="capitalInput">口座資金（円）</label>
+              <input id="capitalInput" type="number" value="500000" step="10000" oninput="renderDetail()" />
+            </div>
+            <div class="input-row">
+              <label for="riskPctInput">許容リスク（%）</label>
+              <input id="riskPctInput" type="number" value="1.0" step="0.1" min="0.1" oninput="renderDetail()" />
+            </div>
+            <div style="font-size:0.78rem; color:var(--muted); margin-top:6px;">
+              ※ 推奨株数は100株単位（ETF等は1口単位調整）で自動算出します。
+            </div>
+          </div>
+          <div class="kv-list">
+            <div class="kv">
+              <div class="kv-label">エントリー目安</div>
+              <div id="oEntry" class="kv-val">-</div>
+            </div>
+            <div class="kv">
+              <div class="kv-label">利確 (OCO1)</div>
+              <div id="oTP" class="kv-val up">-</div>
+            </div>
+            <div class="kv">
+              <div class="kv-label">損切 (OCO2)</div>
+              <div id="oSL" class="kv-val down">-</div>
+            </div>
+            <div class="kv">
+              <div class="kv-label">推奨数量 / RR</div>
+              <div id="oQty" class="kv-val">-</div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script>
+    // 初期デモデータ（API未接続時の表示用）
+    let items = [
+      {
+        code: "1570",
+        name: "日経レバ（デモ）",
+        price: 28500,
+        changePct: 1.42,
+        signal: "BUY",
+        score: 76,
+        modules: { trend: 80, oscillator: 85, volume: 70, risk: 70 },
+        order: { entry: 28500, takeProfit: 30100, stopLoss: 27700, riskReward: "1:2.0" },
+        candles: Array.from({ length: 24 }, (_, i) => {
+          const base = 27400 + i * 45 + Math.sin(i * 0.7) * 220;
+          return { date: `${i + 1}`, open: base - 80, high: base + 190, low: base - 160, close: base + 60 };
+        })
+      }
+    ];
+    let selectedIndex = 0;
+
+    function fmtYen(n) {
+      return n == null ? "-" : Number(n).toLocaleString("ja-JP") + "円";
+    }
+
+    function applyRealData(newItems, updatedAt) {
+      if (!Array.isArray(newItems) || newItems.length === 0) return;
+      items = newItems;
+      selectedIndex = 0;
+      if (updatedAt) {
+        document.getElementById("updatedAt").textContent = "更新: " + updatedAt;
+      }
+      renderList();
+      renderDetail();
+    }
+
+    function renderList() {
+      const listEl = document.getElementById("stockList");
+      document.getElementById("countLabel").textContent = `${items.length}件`;
+      listEl.innerHTML = "";
+      items.forEach((item, idx) => {
+        const div = document.createElement("div");
+        div.className = "stock-item" + (idx === selectedIndex ? " active" : "");
+        const chgClass = item.changePct >= 0 ? "up" : "down";
+        const sign = item.changePct >= 0 ? "+" : "";
+        div.innerHTML = `
+          <div class="stock-top">
+            <span class="stock-code">${item.code}</span>
+            <span class="pill pill-${item.signal}">${item.signal} (${item.score})</span>
+          </div>
+          <div class="stock-top" style="margin-top:4px;">
+            <span class="stock-name">${item.name}</span>
+            <span class="stock-price">${Number(item.price).toLocaleString("ja-JP")} <small class="${chgClass}">${sign}${item.changePct}%</small></span>
+          </div>
+        `;
+        div.onclick = () => {
+          selectedIndex = idx;
+          renderList();
+          renderDetail();
+        };
+        listEl.appendChild(div);
+      });
+    }
+
+    function renderDetail() {
+      const item = items[selectedIndex];
+      if (!item) return;
+
+      document.getElementById("dCode").textContent = item.code;
+      document.getElementById("dName").textContent = item.name;
+      const sigEl = document.getElementById("dSignal");
+      sigEl.textContent = item.signal;
+      sigEl.className = `pill pill-${item.signal}`;
+
+      document.getElementById("dPrice").textContent = fmtYen(item.price);
+      const chgEl = document.getElementById("dChange");
+      const sign = item.changePct >= 0 ? "+" : "";
+      chgEl.textContent = `${sign}${item.changePct}%`;
+      chgEl.className = item.changePct >= 0 ? "up" : "down";
+
+      document.getElementById("dTotalScore").textContent = `総合: ${item.score}点`;
+      setMod("Trend", item.modules.trend);
+      setMod("Osc", item.modules.oscillator);
+      setMod("Vol", item.modules.volume);
+      setMod("Risk", item.modules.risk);
+
+      const entry = Number(item.order.entry);
+      const tp = Number(item.order.takeProfit);
+      const sl = Number(item.order.stopLoss);
+      document.getElementById("oEntry").textContent = fmtYen(entry);
+      document.getElementById("oTP").textContent = fmtYen(tp);
+      document.getElementById("oSL").textContent = fmtYen(sl);
+
+      const capital = Number(document.getElementById("capitalInput").value) || 0;
+      const riskPct = Number(document.getElementById("riskPctInput").value) || 0;
+      const maxLoss = capital * (riskPct / 100);
+      const riskPerShare = Math.max(1, entry - sl);
+      const rawQty = Math.floor(maxLoss / riskPerShare);
+      const unit = item.code === "1570" ? 1 : 100;
+      const qty = Math.max(0, Math.floor(rawQty / unit) * unit);
+      document.getElementById("oQty").textContent = `${qty}株 / ${item.order.riskReward}`;
+
+      drawChart(item);
+    }
+
+    function setMod(suffix, val) {
+      document.getElementById("m" + suffix).textContent = val;
+      document.getElementById("b" + suffix).style.width = `${Math.max(0, Math.min(100, val))}%`;
+    }
+
+    function drawChart(item) {
+      const canvas = document.getElementById("chartCanvas");
+      const ctx = canvas.getContext("2d");
+      const w = canvas.width;
+      const h = canvas.height;
+      ctx.clearRect(0, 0, w, h);
+
+      const candles = item.candles || [];
+      if (candles.length === 0) return;
+
+      const pad = { top: 20, right: 70, bottom: 24, left: 16 };
+      const allPrices = [
+        ...candles.flatMap(c => [c.high, c.low]),
+        Number(item.order.takeProfit),
+        Number(item.order.stopLoss)
+      ];
+      const maxP = Math.max(...allPrices);
+      const minP = Math.min(...allPrices);
+      const range = Math.max(1, maxP - minP);
+      const toY = (p) => pad.top + ((maxP - p) / range) * (h - pad.top - pad.bottom);
+
+      // グリッド
+      ctx.strokeStyle = "#1f2937";
+      ctx.lineWidth = 1;
+      for (let i = 0; i <= 4; i++) {
+        const y = pad.top + ((h - pad.top - pad.bottom) / 4) * i;
+        ctx.beginPath();
+        ctx.moveTo(pad.left, y);
+        ctx.lineTo(w - pad.right, y);
+        ctx.stroke();
+        const pVal = Math.round(maxP - (range / 4) * i);
+        ctx.fillStyle = "#6b7280";
+        ctx.font = "11px sans-serif";
+        ctx.fillText(pVal.toLocaleString("ja-JP"), w - pad.right + 6, y + 4);
+      }
+
+      // 水平ライン（エントリー / 利確 / 損切）
+      drawHLine(ctx, w, pad, toY(item.order.takeProfit), "#00c853", "利確");
+      drawHLine(ctx, w, pad, toY(item.order.entry), "#22d3ee", "Entry");
+      drawHLine(ctx, w, pad, toY(item.order.stopLoss), "#ff3b30", "損切");
+
+      // ローソク足
+      const plotW = w - pad.left - pad.right;
+      const step = plotW / candles.length;
+      const bodyW = Math.max(4, step * 0.6);
+
+      candles.forEach((c, i) => {
+        const x = pad.left + step * i + step / 2;
+        const isUp = c.close >= c.open;
+        ctx.strokeStyle = isUp ? "#00c853" : "#ff3b30";
+        ctx.fillStyle = isUp ? "#00c853" : "#ff3b30";
+
+        ctx.beginPath();
+        ctx.moveTo(x, toY(c.high));
+        ctx.lineTo(x, toY(c.low));
+        ctx.stroke();
+
+        const yTop = toY(Math.max(c.open, c.close));
+        const yBot = toY(Math.min(c.open, c.close));
+        ctx.fillRect(x - bodyW / 2, yTop, bodyW, Math.max(2, yBot - yTop));
+      });
+    }
+
+    function drawHLine(ctx, w, pad, y, color, label) {
+      ctx.save();
+      ctx.strokeStyle = color;
+      ctx.setLineDash([5, 4]);
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(pad.left, y);
+      ctx.lineTo(w - pad.right, y);
+      ctx.stroke();
+      ctx.fillStyle = color;
+      ctx.font = "11px sans-serif";
+      ctx.fillText(label, pad.left + 4, y - 4);
+      ctx.restore();
+    }
+
+    function copyOrder() {
+      const item = items[selectedIndex];
+      if (!item) return;
+      const qtyText = document.getElementById("oQty").textContent;
+      const text = `${item.code} ${item.name}\nシグナル: ${item.signal} (${item.score}点)\nエントリー: ${item.order.entry}円\n利確(OCO1): ${item.order.takeProfit}円\n損切(OCO2): ${item.order.stopLoss}円\n推奨数量/RR: ${qtyText}`;
+      navigator.clipboard.writeText(text).then(() => alert("注文ガイドをコピーしました"));
+    }
+
+    // APIから実データを読み込む（Render運用時）
+    async function loadFromAPI() {
+      try {
+        const res = await fetch('/api/signals');
+        if (!res.ok) throw new Error('API error');
+        const data = await res.json();
+        document.getElementById("modeBadge").textContent = "LIVE API";
+        document.getElementById("modeBadge").className = "badge-live";
+        applyRealData(data.items, data.updatedAt);
+      } catch (e) {
+        console.warn('API未接続のためデモデータで動作中:', e);
+      }
+    }
+
+    // Render側の最新データ再生成APIを呼ぶ
+    async function refreshFromAPI() {
+      const badge = document.getElementById("updatedAt");
+      badge.textContent = "更新中...";
+      try {
+        await fetch('/api/refresh', { method: 'POST' });
+        await loadFromAPI();
+      } catch (e) {
+        badge.textContent = "更新失敗（ローカル/未接続）";
+      }
+    }
+
+    // ローカルJSONファイルを読み込む場合
+    function handleJsonUpload(event) {
+      const file = event.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = (e) => {
+        const data = JSON.parse(e.target.result);
+        document.getElementById("modeBadge").textContent = "LOCAL JSON";
+        document.getElementById("modeBadge").className = "badge-live";
+        applyRealData(data.items, data.updatedAt);
+      };
+      reader.readAsText(file);
+    }
+
+    // 初期描画＆自動でAPIから最新データ取得
+    renderList();
+    renderDetail();
+    window.addEventListener('DOMContentLoaded', () => {
+      loadFromAPI();
+    });
+  </script>
+</body>
+</html>
