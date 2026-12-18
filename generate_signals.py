@@ -4,14 +4,31 @@ import yfinance as yf
 import pandas as pd
 import numpy as np
 
-# 監視対象（既存の日経レバ1570＋名村造船7014など）
-TICKERS = [
+# 監視候補プール（流動性が高くデイトレ向きの主力・人気銘柄）
+CANDIDATE_POOL = [
     {"code": "1570", "symbol": "1570.T", "name": "日経レバ"},
     {"code": "7014", "symbol": "7014.T", "name": "名村造船所"},
     {"code": "7011", "symbol": "7011.T", "name": "三菱重工業"},
+    {"code": "7012", "symbol": "7012.T", "name": "川崎重工業"},
+    {"code": "7013", "symbol": "7013.T", "name": "IHI"},
     {"code": "6920", "symbol": "6920.T", "name": "レーザーテック"},
+    {"code": "6857", "symbol": "6857.T", "name": "アドバンテスト"},
+    {"code": "8035", "symbol": "8035.T", "name": "東京エレクトロン"},
+    {"code": "6146", "symbol": "6146.T", "name": "ディスコ"},
     {"code": "8306", "symbol": "8306.T", "name": "三菱UFJ"},
+    {"code": "8316", "symbol": "8316.T", "name": "三井住友FG"},
+    {"code": "9101", "symbol": "9101.T", "name": "日本郵船"},
+    {"code": "9104", "symbol": "9104.T", "name": "商船三井"},
+    {"code": "9107", "symbol": "9107.T", "name": "川崎汽船"},
+    {"code": "9984", "symbol": "9984.T", "name": "ソフトバンクG"},
+    {"code": "6758", "symbol": "6758.T", "name": "ソニーG"},
+    {"code": "7203", "symbol": "7203.T", "name": "トヨタ自動車"},
+    {"code": "5803", "symbol": "5803.T", "name": "フジクラ"},
+    {"code": "5801", "symbol": "5801.T", "name": "古河電工"},
+    {"code": "6526", "symbol": "6526.T", "name": "ソシオネクスト"},
 ]
+
+TOP_N = 5  # ダッシュボードに表示する上位銘柄数
 
 def calc_indicators(df: pd.DataFrame) -> pd.DataFrame:
     df = df.copy()
@@ -100,20 +117,23 @@ def analyze_ticker(item: dict) -> dict | None:
     }
 
 def main():
-    results = []
-    for item in TICKERS:
+    candidates = []
+    for item in CANDIDATE_POOL:
         res = analyze_ticker(item)
         if res:
-            results.append(res)
+            candidates.append(res)
+
+    # 総合スコアが高い順（同点なら値動き率の絶対値が大きい順）に並び替え
+    candidates.sort(key=lambda x: (x["score"], abs(x["changePct"])), reverse=True)
+    top_items = candidates[:TOP_N]
 
     payload = {
         "updatedAt": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-        "items": results,
+        "items": top_items,
     }
     with open("latest_signals.json", "w", encoding="utf-8") as f:
         json.dump(payload, f, ensure_ascii=False, indent=2)
-    print(f"Saved {len(results)} items to latest_signals.json")
+    print(f"Saved top {len(top_items)} items from {len(candidates)} candidates")
 
 if __name__ == "__main__":
     main()
-    
