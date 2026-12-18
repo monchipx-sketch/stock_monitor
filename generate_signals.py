@@ -4,27 +4,28 @@ import yfinance as yf
 import pandas as pd
 import numpy as np
 
+# 資金30万円・現物で買える価格帯（3,000円以下）＋ 1口単位で買える1570に厳選
 CANDIDATE_POOL = [
     {"code": "1570", "symbol": "1570.T", "name": "日経レバ"},
+    {"code": "5803", "symbol": "5803.T", "name": "フジクラ"},
     {"code": "7014", "symbol": "7014.T", "name": "名村造船所"},
     {"code": "7011", "symbol": "7011.T", "name": "三菱重工業"},
     {"code": "7012", "symbol": "7012.T", "name": "川崎重工業"},
     {"code": "7013", "symbol": "7013.T", "name": "IHI"},
-    {"code": "6920", "symbol": "6920.T", "name": "レーザーテック"},
-    {"code": "6857", "symbol": "6857.T", "name": "アドバンテスト"},
-    {"code": "8035", "symbol": "8035.T", "name": "東京エレクトロン"},
-    {"code": "6146", "symbol": "6146.T", "name": "ディスコ"},
     {"code": "8306", "symbol": "8306.T", "name": "三菱UFJ"},
-    {"code": "8316", "symbol": "8316.T", "name": "三井住友FG"},
-    {"code": "9101", "symbol": "9101.T", "name": "日本郵船"},
-    {"code": "9104", "symbol": "9104.T", "name": "商船三井"},
-    {"code": "9107", "symbol": "9107.T", "name": "川崎汽船"},
-    {"code": "9984", "symbol": "9984.T", "name": "ソフトバンクG"},
-    {"code": "6758", "symbol": "6758.T", "name": "ソニーG"},
+    {"code": "8411", "symbol": "8411.T", "name": "みずほFG"},
+    {"code": "8308", "symbol": "8308.T", "name": "りそなHD"},
     {"code": "7203", "symbol": "7203.T", "name": "トヨタ自動車"},
-    {"code": "5803", "symbol": "5803.T", "name": "フジクラ"},
-    {"code": "5801", "symbol": "5801.T", "name": "古河電工"},
+    {"code": "7201", "symbol": "7201.T", "name": "日産自動車"},
+    {"code": "6501", "symbol": "6501.T", "name": "日立製作所"},
+    {"code": "6503", "symbol": "6503.T", "name": "三菱電機"},
+    {"code": "6701", "symbol": "6701.T", "name": "NEC"},
+    {"code": "6702", "symbol": "6702.T", "name": "富士通"},
     {"code": "6526", "symbol": "6526.T", "name": "ソシオネクスト"},
+    {"code": "5801", "symbol": "5801.T", "name": "古河電工"},
+    {"code": "9501", "symbol": "9501.T", "name": "東京電力HD"},
+    {"code": "9503", "symbol": "9503.T", "name": "関西電力"},
+    {"code": "5020", "symbol": "5020.T", "name": "ENEOS"},
 ]
 
 TOP_N = 5
@@ -139,8 +140,9 @@ def analyze_ticker(item: dict) -> dict | None:
 
     candles = []
     for idx, row in df.tail(36).iterrows():
+        dt_jst = idx.tz_convert("Asia/Tokyo") if idx.tzinfo is not None else idx
         candles.append({
-            "date": idx.strftime("%m/%d %H:%M"),
+            "date": dt_jst.strftime("%m/%d %H:%M"),
             "open": round(float(row["Open"]), 1),
             "high": round(float(row["High"]), 1),
             "low": round(float(row["Low"]), 1),
