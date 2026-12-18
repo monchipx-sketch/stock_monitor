@@ -289,7 +289,6 @@
   </div>
 
   <script>
-    // 初期デモデータ（API未接続時の表示用）
     let items = [
       {
         code: "1570",
@@ -388,7 +387,7 @@
       const unit = item.code === "1570" ? 1 : 100;
       const qty = Math.max(0, Math.floor(rawQty / unit) * unit);
       document.getElementById("oQty").textContent = `${qty}株 / ${item.order.riskReward}`;
-// 予測情報の表示
+
       const fcEl = document.getElementById("dForecast");
       if (item.forecast) {
         const f = item.forecast;
@@ -406,7 +405,7 @@
       document.getElementById("b" + suffix).style.width = `${Math.max(0, Math.min(100, val))}%`;
     }
 
-function drawChart(item) {
+    function drawChart(item) {
       const canvas = document.getElementById("chartCanvas");
       const ctx = canvas.getContext("2d");
       const w = canvas.width;
@@ -430,7 +429,6 @@ function drawChart(item) {
       const range = Math.max(1, maxP - minP);
       const toY = (p) => pad.top + ((maxP - p) / range) * (h - pad.top - pad.bottom);
 
-      // グリッド
       ctx.strokeStyle = "#1f2937";
       ctx.lineWidth = 1;
       for (let i = 0; i <= 4; i++) {
@@ -445,18 +443,15 @@ function drawChart(item) {
         ctx.fillText(pVal.toLocaleString("ja-JP"), w - pad.right + 6, y + 4);
       }
 
-      // 水平ライン（エントリー / 利確 / 損切）
       drawHLine(ctx, w, pad, toY(item.order.takeProfit), "#00c853", "利確");
       drawHLine(ctx, w, pad, toY(item.order.entry), "#22d3ee", "Entry");
       drawHLine(ctx, w, pad, toY(item.order.stopLoss), "#ff3b30", "損切");
 
-      // ローソク足＋予測エリアの横幅計算
       const totalSlots = candles.length + forecastPath.length;
       const plotW = w - pad.left - pad.right;
       const step = plotW / totalSlots;
       const bodyW = Math.max(4, step * 0.6);
 
-      // ローソク足描画
       candles.forEach((c, i) => {
         const x = pad.left + step * i + step / 2;
         const isUp = c.close >= c.open;
@@ -473,13 +468,11 @@ function drawChart(item) {
         ctx.fillRect(x - bodyW / 2, yTop, bodyW, Math.max(2, yBot - yTop));
       });
 
-      // 予測レンジ帯と中心点線の描画
       if (forecastPath.length > 0) {
         const lastIdx = candles.length - 1;
         const startX = pad.left + step * lastIdx + step / 2;
         const startY = toY(candles[lastIdx].close);
 
-        // レンジの塗りつぶし（半透明）
         ctx.save();
         ctx.fillStyle = item.forecast.upProb >= 50 ? "rgba(0, 200, 83, 0.14)" : "rgba(255, 59, 48, 0.14)";
         ctx.beginPath();
@@ -495,7 +488,6 @@ function drawChart(item) {
         ctx.closePath();
         ctx.fill();
 
-        // 予測の中心点線
         ctx.strokeStyle = "#f59e0b";
         ctx.lineWidth = 2;
         ctx.setLineDash([4, 4]);
@@ -508,32 +500,6 @@ function drawChart(item) {
         ctx.stroke();
         ctx.restore();
       }
-
-      // 水平ライン（エントリー / 利確 / 損切）
-      drawHLine(ctx, w, pad, toY(item.order.takeProfit), "#00c853", "利確");
-      drawHLine(ctx, w, pad, toY(item.order.entry), "#22d3ee", "Entry");
-      drawHLine(ctx, w, pad, toY(item.order.stopLoss), "#ff3b30", "損切");
-
-      // ローソク足
-      const plotW = w - pad.left - pad.right;
-      const step = plotW / candles.length;
-      const bodyW = Math.max(4, step * 0.6);
-
-      candles.forEach((c, i) => {
-        const x = pad.left + step * i + step / 2;
-        const isUp = c.close >= c.open;
-        ctx.strokeStyle = isUp ? "#00c853" : "#ff3b30";
-        ctx.fillStyle = isUp ? "#00c853" : "#ff3b30";
-
-        ctx.beginPath();
-        ctx.moveTo(x, toY(c.high));
-        ctx.lineTo(x, toY(c.low));
-        ctx.stroke();
-
-        const yTop = toY(Math.max(c.open, c.close));
-        const yBot = toY(Math.min(c.open, c.close));
-        ctx.fillRect(x - bodyW / 2, yTop, bodyW, Math.max(2, yBot - yTop));
-      });
     }
 
     function drawHLine(ctx, w, pad, y, color, label) {
@@ -559,7 +525,6 @@ function drawChart(item) {
       navigator.clipboard.writeText(text).then(() => alert("注文ガイドをコピーしました"));
     }
 
-    // APIから実データを読み込む（Render運用時）
     async function loadFromAPI() {
       try {
         const res = await fetch('/api/signals');
@@ -573,7 +538,6 @@ function drawChart(item) {
       }
     }
 
-    // Render側の最新データ再生成APIを呼ぶ
     async function refreshFromAPI() {
       const badge = document.getElementById("updatedAt");
       badge.textContent = "更新中...";
@@ -585,7 +549,6 @@ function drawChart(item) {
       }
     }
 
-    // ローカルJSONファイルを読み込む場合
     function handleJsonUpload(event) {
       const file = event.target.files[0];
       if (!file) return;
@@ -599,14 +562,12 @@ function drawChart(item) {
       reader.readAsText(file);
     }
 
-    // 初期描画＆自動でAPIから最新データ取得
     renderList();
     renderDetail();
     window.addEventListener('DOMContentLoaded', () => {
-  loadFromAPI();
-  // 60秒ごとに最新データを自動取得
-  setInterval(loadFromAPI, 60000);
-});
+      loadFromAPI();
+      setInterval(loadFromAPI, 60000);
+    });
   </script>
 </body>
 </html>

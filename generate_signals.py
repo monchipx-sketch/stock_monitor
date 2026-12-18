@@ -28,8 +28,8 @@ CANDIDATE_POOL = [
 ]
 
 TOP_N = 5
-INTERVAL = "15m"  # さらに細かくするなら "5m"
-PERIOD = "5d"     # 15m/5mなら5dが安定
+INTERVAL = "15m"
+PERIOD = "5d"
 
 def calc_indicators(df: pd.DataFrame) -> pd.DataFrame:
     df = df.copy()
@@ -37,58 +37,48 @@ def calc_indicators(df: pd.DataFrame) -> pd.DataFrame:
     df["SMA5"] = close.rolling(5).mean()
     df["SMA25"] = close.rolling(25).mean()
 
-    # RSI (14)
     delta = close.diff()
     gain = (delta.where(delta > 0, 0)).rolling(14).mean()
     loss = (-delta.where(delta < 0, 0)).rolling(14).mean()
     rs = gain / loss.replace(0, np.nan)
     df["RSI"] = 100 - (100 / (1 + rs))
 
-    # ATR (14)
     high_low = df["High"] - df["Low"]
     high_close = (df["High"] - close.shift()).abs()
     low_close = (df["Low"] - close.shift()).abs()
     tr = pd.concat([high_low, high_close, low_close], axis=1).max(axis=1)
     df["ATR"] = tr.rolling(14).mean()
 
-    # MACD (12, 26, 9)
     ema12 = close.ewm(span=12, adjust=False).mean()
     ema26 = close.ewm(span=26, adjust=False).mean()
     df["MACD"] = ema12 - ema26
     df["MACD_SIG"] = df["MACD"].ewm(span=9, adjust=False).mean()
     df["MACD_HIST"] = df["MACD"] - df["MACD_SIG"]
 
-    # 出来高移動平均
     df["VOL_MA20"] = df["Volume"].rolling(20).mean()
     return df
 
 def predict_next_moves(df: pd.DataFrame, price: float, atr: float) -> dict:
-    """直近12本の統計的モメンタムから今後4本(15m×4=約1時間)の予測レンジと上昇確率を算出"""
     recent = df["Close"].tail(12).values.astype(float)
     x = np.arange(len(recent))
-    slope = np.polyfit(x, recent, 1)[0]  # 1本あたりの回帰傾き
+    slope = np.polyfit(x, recent, 1)[0]
 
     latest = df.iloc[-1]
     prev = df.iloc[-2]
 
-    # 予測スコア (-1.0 〜 +1.0)
     raw = 0.0
-    # 1. 回帰傾き
     raw += 0.35 if slope > 0 else -0.35
-    # 2. MACDヒストグラムの勢い
     if pd.notna(latest["MACD_HIST"]) and pd.notna(prev["MACD_HIST"]):
         raw += 0.30 if latest["MACD_HIST"] > prev["MACD_HIST"] else -0.30
-    # 3. 短期移動平均の位置
     if pd.notna(latest["SMA5"]) and pd.notna(latest["SMA25"]):
         raw += 0.20 if latest["SMA5"] > latest["SMA25"] else -0.20
-    # 4. 出来高の勢い（直近が平均超えなら方向性を強める）
+
     vol_boost = 1.0
     if pd.notna(latest["VOL_MA20"]) and latest["VOL_MA20"] > 0:
         if latest["Volume"] / latest["VOL_MA20"] >= 1.3:
             vol_boost = 1.15
     raw = max(-1.0, min(1.0, raw * vol_boost))
 
-    # 上昇確率（20%〜80%の現実的レンジにマッピング）
     up_prob = int(round(50 + raw * 30))
     if up_prob >= 60:
         direction = "上昇優勢"
@@ -97,7 +87,6 @@ def predict_next_moves(df: pd.DataFrame, price: float, atr: float) -> dict:
     else:
         direction = "レンジ・様子見"
 
-    # 予測パス（今後4本分の中心線・上限・下限）
     horizon = 4
     forecast_points = []
     for step in range(1, horizon + 1):
