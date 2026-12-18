@@ -526,8 +526,10 @@
     renderList();
     renderDetail();
     window.addEventListener('DOMContentLoaded', () => {
-      loadFromAPI();
-    });
+  loadFromAPI();
+  // 60秒ごとに最新データを自動取得
+  setInterval(loadFromAPI, 60000);
+});
   </script>
 </body>
 </html>
