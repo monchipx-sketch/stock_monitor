@@ -1,0 +1,24 @@
+// APIから実データを読み込む（Render運用時）
+async function loadFromAPI() {
+  try {
+    const res = await fetch('/api/signals');
+    if (!res.ok) throw new Error('API error');
+    const data = await res.json();
+    console.log('最新データ取得:', data.updatedAt);
+    applyRealData(data.items);
+  } catch (e) {
+    console.warn('API未接続のためデモデータで動作中:', e);
+  }
+}
+
+// ローカルJSONファイルを読み込む場合
+function handleJsonUpload(event) {
+  const file = event.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = (e) => {
+    const data = JSON.parse(e.target.result);
+    applyRealData(data.items);
+  };
+  reader.readAsText(file);
+}
