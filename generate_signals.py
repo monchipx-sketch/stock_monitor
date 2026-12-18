@@ -4,7 +4,7 @@ import yfinance as yf
 import pandas as pd
 import numpy as np
 
-# 資金30万円・現物で買える価格帯（3,000円以下）＋ 1口単位で買える1570に厳選
+# 監視対象プール（1570以外は現在値 MAX_PRICE 以下のみランキング対象）
 CANDIDATE_POOL = [
     {"code": "1570", "symbol": "1570.T", "name": "日経レバ"},
     {"code": "5803", "symbol": "5803.T", "name": "フジクラ"},
@@ -12,6 +12,7 @@ CANDIDATE_POOL = [
     {"code": "7011", "symbol": "7011.T", "name": "三菱重工業"},
     {"code": "7012", "symbol": "7012.T", "name": "川崎重工業"},
     {"code": "7013", "symbol": "7013.T", "name": "IHI"},
+    {"code": "9107", "symbol": "9107.T", "name": "川崎汽船"},
     {"code": "8306", "symbol": "8306.T", "name": "三菱UFJ"},
     {"code": "8411", "symbol": "8411.T", "name": "みずほFG"},
     {"code": "8308", "symbol": "8308.T", "name": "りそなHD"},
@@ -31,6 +32,7 @@ CANDIDATE_POOL = [
 TOP_N = 5
 INTERVAL = "15m"
 PERIOD = "5d"
+MAX_PRICE = 3500  # 1570以外はこの価格以下のみランキング対象にする
 
 def calc_indicators(df: pd.DataFrame) -> pd.DataFrame:
     df = df.copy()
@@ -121,6 +123,9 @@ def analyze_ticker(item: dict) -> dict | None:
     prev = df.iloc[-2]
 
     price = float(latest["Close"])
+    if item["code"] != "1570" and price > MAX_PRICE:
+        return None
+
     change_pct = ((price - float(prev["Close"])) / float(prev["Close"])) * 100
     rsi = float(latest["RSI"]) if pd.notna(latest["RSI"]) else 50.0
     atr = float(latest["ATR"]) if pd.notna(latest["ATR"]) else price * 0.01
