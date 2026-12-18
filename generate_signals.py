@@ -182,7 +182,7 @@ def main():
     candidates.sort(key=lambda x: (x["score"], abs(x["changePct"])), reverse=True)
     top_items = candidates[:TOP_N]
 
-   jst = timezone(timedelta(hours=9))
+    jst = timezone(timedelta(hours=9))
     payload = {
         "updatedAt": datetime.now(jst).strftime("%Y-%m-%d %H:%M:%S"),
         "interval": INTERVAL,
